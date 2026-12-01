@@ -1,6 +1,7 @@
 import streamlit as st
 import cv2
 import time
+import os
 import numpy as np
 import pandas as pd
 import plotly.express as px
@@ -29,8 +30,9 @@ if source_type == "Live Webcam":
     camera_index = st.sidebar.selectbox("Camera Device Index", [0, 1], index=0)
     video_source = camera_index
 else:
-    # GitHub repository ke exact filename se match kiya gaya hai
-    video_source = st.sidebar.text_input("Enter Video Filename / Path", value="traffic.mp4.mp4")
+    # Auto-detection check for filename
+    initial_val = "traffic.mp4.mp4" if os.path.exists("traffic.mp4.mp4") else "traffic.mp4"
+    video_source = st.sidebar.text_input("Enter Video Filename / Path", value=initial_val)
     st.sidebar.caption("Tip: Video file ko project folder me hi rakhein.")
 
 speed_limit = st.sidebar.slider("Speed Limit (km/h)", 30, 80, 50)
@@ -38,7 +40,9 @@ speed_limit = st.sidebar.slider("Speed Limit (km/h)", 30, 80, 50)
 # --- LOAD AI MODELS (CACHED) ---
 @st.cache_resource
 def load_models():
-    model = YOLO('yolov8n.pt')
+    # Cloud CPU ke liye yolov8n (nano) bohot fast aur light hota hai
+    model_name = 'yolov8n.pt' if os.path.exists('yolov8n.pt') else 'yolov8s.pt'
+    model = YOLO(model_name)
     ocr = easyocr.Reader(['en'], gpu=False) if HAS_EASYOCR else None
     return model, ocr
 
@@ -144,10 +148,20 @@ if run_system:
         if not cap.isOpened():
             cap = cv2.VideoCapture(video_source)
     else:
-        cap = cv2.VideoCapture(video_source)
+        # File path fallback
+        actual_path = video_source
+        if not os.path.exists(actual_path):
+            if os.path.exists("traffic.mp4.mp4"):
+                actual_path = "traffic.mp4.mp4"
+            elif os.path.exists("traffic.mp4"):
+                actual_path = "traffic.mp4"
+        cap = cv2.VideoCapture(actual_path)
 
     if not cap.isOpened():
         st.error(f"Error: Video source '{video_source}' open nahi ho saka.")
+
+    # CPU load counter
+    frame_count = 0
 
     while cap.isOpened() and run_system:
         ret, frame = cap.read()
@@ -159,12 +173,17 @@ if run_system:
                 st.warning("Webcam connection break ho gaya.")
                 break
 
-        # Cloud CPU ke liye optimized resolution (640x360)
+        # Har 3 me se 2 frame skip (CPU freeze aur throttle se bachega)
+        frame_count += 1
+        if frame_count % 3 != 0:
+            continue
+
+        # Cloud CPU optimization: 640x360 resolution
         frame = cv2.resize(frame, (640, 360))
         h, w, _ = frame.shape
         curr_time = time.time()
 
-        # imgsz=320 fast inference ke liye
+        # Fast tracking inference (imgsz=320)
         results = model.track(source=frame, persist=True, conf=0.32, iou=0.45, imgsz=320, classes=TARGET_CLASSES, verbose=False)
 
         cv2.line(frame, (0, LINE_1_Y), (w, LINE_1_Y), (255, 120, 0), 2)
@@ -252,5 +271,8 @@ if run_system:
 
         frame_rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
         cam_placeholder.image(frame_rgb, channels="RGB", use_container_width=True)
+
+        # CPU ko relax karne ke liye 30ms sleep
+        time.sleep(0.03)
 
     cap.release()
