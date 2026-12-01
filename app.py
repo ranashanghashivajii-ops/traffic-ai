@@ -7,10 +7,10 @@ import pandas as pd
 from ultralytics import YOLO
 from traffic_logic import decide_signal_phase
 
-st.set_page_config(page_title="AI Traffic Command Center - SIH1607", layout="wide")
+st.set_page_config(page_title="AI Smart Traffic Command Center - SIH1607", layout="wide")
 
 st.title("🚦 AI Smart Traffic Command Center (SIH1607)")
-st.caption("Adaptive Phase Optimization & Emergency Corridor Preemption")
+st.caption("Adaptive Phase Optimization, Multi-Fleet Classification, and Emergency Corridor Preemption")
 
 # --- SIDEBAR CONTROLS ---
 st.sidebar.header("🕹️ System Controls")
@@ -18,19 +18,21 @@ run_system = st.sidebar.toggle("Start Camera & AI Engine", True)
 
 source_type = st.sidebar.radio("Select Video Input Source:", ["Live Webcam", "Pre-recorded Video Clip"], index=1)
 
+# Auto-detect filename in repository
+default_video = "traffic.mp4.mp4" if os.path.exists("traffic.mp4.mp4") else "traffic.mp4"
+
 if source_type == "Live Webcam":
     camera_index = st.sidebar.selectbox("Camera Device Index", [0, 1], index=0)
     video_source = camera_index
 else:
-    initial_val = "traffic.mp4.mp4" if os.path.exists("traffic.mp4.mp4") else "traffic.mp4"
-    video_source = st.sidebar.text_input("Enter Video Filename / Path", value=initial_val)
+    video_source = st.sidebar.text_input("Enter Video Filename / Path", value=default_video)
+    st.sidebar.caption("Tip: Video file ko project folder me hi rakhein.")
 
 speed_limit = st.sidebar.slider("Speed Limit (km/h)", 30, 80, 50)
 
-# --- LOAD AI MODEL (LIGHTWEIGHT NANO) ---
+# --- LOAD AI MODEL (CACHED & LIGHTWEIGHT) ---
 @st.cache_resource
 def load_models():
-    # Nano model sabse halka aur fastest hota hai CPU ke liye
     model_file = 'yolov8n.pt' if os.path.exists('yolov8n.pt') else 'yolov8s.pt'
     return YOLO(model_file)
 
@@ -67,15 +69,9 @@ VARIANT_CONFIG = {
     'bicycle':      {'color': (200, 200, 200),'display': 'BICYCLE'}
 }
 
-LINE_1_Y = 140
-LINE_2_Y = 320
-REAL_DISTANCE_METERS = 8.0
-
-vehicle_tracker = {}
 classification_cache = {}
 last_decision_time = 0
 
-# Fast Rule-based Color Detection (Bina kisi lag ya freeze ke)
 def identify_variant(crop, base_type, track_id):
     if track_id in classification_cache:
         return classification_cache[track_id]
@@ -83,7 +79,6 @@ def identify_variant(crop, base_type, track_id):
     if h < 35 or w < 35:
         return base_type
 
-    # Roof Siren / Color Beacon Check
     roof = crop[0:int(h * 0.35), :]
     hsv_roof = cv2.cvtColor(roof, cv2.COLOR_BGR2HSV)
     rp = roof.shape[0] * roof.shape[1] + 1e-5
@@ -105,7 +100,7 @@ def identify_variant(crop, base_type, track_id):
 # --- MAIN STREAM ENGINE ---
 if run_system:
     actual_path = video_source
-    if not os.path.exists(actual_path):
+    if not os.path.exists(str(actual_path)):
         if os.path.exists("traffic.mp4.mp4"):
             actual_path = "traffic.mp4.mp4"
         elif os.path.exists("traffic.mp4"):
@@ -124,17 +119,17 @@ if run_system:
             cap.set(cv2.CAP_PROP_POS_FRAMES, 0)
             continue
 
-        # Har dusra frame skip karein taaki CPU par load na pade
+        # Har dusra frame skip taaki CPU choke na ho
         frame_count += 1
         if frame_count % 2 != 0:
             continue
 
-        # Fast resolution (480x270)
+        # Cloud CPU optimized resolution
         frame = cv2.resize(frame, (480, 270))
         h, w, _ = frame.shape
         curr_time = time.time()
 
-        # imgsz=256 CPU par ultra smooth chalta hai
+        # Fast inference
         results = model.track(source=frame, persist=True, conf=0.35, imgsz=256, classes=TARGET_CLASSES, verbose=False)
 
         cv2.line(frame, (0, int(h * 0.45)), (w, int(h * 0.45)), (255, 120, 0), 2)
@@ -172,8 +167,8 @@ if run_system:
                 badge = f"#{trk_id} {cfg['display']}"
                 cv2.putText(frame, badge, (x1, max(15, y1 - 5)), cv2.FONT_HERSHEY_SIMPLEX, 0.35, col, 1)
 
-        # Traffic Logic update
-        if curr_time - last_decision_time > 1.2:
+        # Traffic controller logic calculation
+        if curr_time - last_decision_time > 1.0:
             traffic_state = {
                 'NORTH': {'vehicles': live_counts, 'emergency': emergency_detected},
                 'SOUTH': {'vehicles': {'car': 3, 'motorcycle': 4, 'bus': 1, 'truck': 0}, 'emergency': False},
@@ -184,22 +179,22 @@ if run_system:
             last_decision_time = curr_time
 
             if decision["mode"] == "EMERGENCY_OVERRIDE":
-                status_alert.error(f"🚨 **EMERGENCY CORRIDOR:** {priority_tag.upper()} Priority Granted!")
+                status_alert.error(f"🚨 **EMERGENCY CORRIDOR:** {priority_tag.upper()} Priority Override!")
             else:
                 status_alert.success(f"🟢 **ADAPTIVE FLOW:** {decision['reason']}")
 
             metric_phase.metric("Target Green Phase", decision["target_phase"])
             metric_timer.metric("Allocated Green Time", f"{decision['green_time']}s")
 
-            # Simple Fast Text Table (Plotly chart lag hatane ke liye)
             pcu_summary = " | ".join([f"**{k}:** {v} PCU" for k, v in decision['pcu_scores'].items()])
             density_display.markdown(f"📊 **Density Scores:** {pcu_summary}")
             savings_placeholder.info(f"🌱 Fuel Saved: **{decision['fuel_saved_liters']} L** | CO₂ Avoided: **{decision['co2_saved_kg']} kg**")
 
         frame_rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
-        cam_placeholder.image(frame_rgb, channels="RGB", use_container_width=True)
+        # Warning-free clean frame rendering
+        cam_placeholder.image(frame_rgb, channels="RGB")
         
-        # Smooth playback delay
-        time.sleep(0.04)
+        # Smooth streaming delay
+        time.sleep(0.06)
 
     cap.release()
