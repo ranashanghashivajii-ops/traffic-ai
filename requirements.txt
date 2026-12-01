@@ -5,3 +5,4 @@ streamlit
 plotly
 pandas
 numpy
+lapx
