@@ -1,4 +1,4 @@
-import streamlit as st
+value=import streamlit as st
 import cv2
 import time
 import numpy as np
@@ -21,7 +21,7 @@ st.caption("Adaptive Phase Optimization, Multi-Fleet Classification, and Emergen
 
 # --- SIDEBAR CONTROLS ---
 st.sidebar.header("🕹️ System Controls")
-run_system = st.sidebar.toggle("Start Camera & AI Engine", value=True)
+run_system = st.sidebar.toggle("Start Camera & AI Engine", True)
 
 source_type = st.sidebar.radio("Select Video Input Source:", ["Live Webcam", "Pre-recorded Video Clip"])
 
@@ -150,6 +150,8 @@ if run_system:
 
     while cap.isOpened() and run_system:
         ret, frame = cap.read()
+     while cap.isOpened() and run_system:
+        ret, frame = cap.read()
         if not ret:
             if source_type != "Live Webcam":
                 cap.set(cv2.CAP_PROP_POS_FRAMES, 0)
@@ -158,12 +160,13 @@ if run_system:
                 st.warning("Webcam connection break ho gaya.")
                 break
 
-        frame = cv2.resize(frame, (720, 440))
+        # Cloud CPU ke liye frame size 640x360
+        frame = cv2.resize(frame, (640, 360))
         h, w, _ = frame.shape
         curr_time = time.time()
 
-        results = model.track(source=frame, persist=True, conf=0.32, iou=0.45, classes=TARGET_CLASSES, verbose=False)
-
+        # imgsz=320 se processing bohot tez ho jayegi
+        results = model.track(source=frame, persist=True, conf=0.32, iou=0.45, imgsz=320, classes=TARGET_CLASSES, verbose=False)
         cv2.line(frame, (0, LINE_1_Y), (w, LINE_1_Y), (255, 120, 0), 2)
         cv2.line(frame, (0, LINE_2_Y), (w, LINE_2_Y), (0, 0, 255), 2)
 
