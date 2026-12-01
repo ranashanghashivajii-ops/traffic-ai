@@ -1,4 +1,4 @@
-value=import streamlit as st
+import streamlit as st
 import cv2
 import time
 import numpy as np
@@ -7,7 +7,7 @@ import plotly.express as px
 from ultralytics import YOLO
 from traffic_logic import decide_signal_phase, calculate_lane_pcu
 
-# Safe EasyOCR Import (Agar nahi mila to crash nahi hoga)
+# Safe EasyOCR Import
 try:
     import easyocr
     HAS_EASYOCR = True
@@ -29,7 +29,8 @@ if source_type == "Live Webcam":
     camera_index = st.sidebar.selectbox("Camera Device Index", [0, 1], index=0)
     video_source = camera_index
 else:
-    video_source = st.sidebar.text_input("Enter Video Filename / Path", value="traffic.mp4")
+    # GitHub repository ke exact filename se match kiya gaya hai
+    video_source = st.sidebar.text_input("Enter Video Filename / Path", value="traffic.mp4.mp4")
     st.sidebar.caption("Tip: Video file ko project folder me hi rakhein.")
 
 speed_limit = st.sidebar.slider("Speed Limit (km/h)", 30, 80, 50)
@@ -37,7 +38,7 @@ speed_limit = st.sidebar.slider("Speed Limit (km/h)", 30, 80, 50)
 # --- LOAD AI MODELS (CACHED) ---
 @st.cache_resource
 def load_models():
-    model = YOLO('yolov8s.pt')
+    model = YOLO('yolov8n.pt')
     ocr = easyocr.Reader(['en'], gpu=False) if HAS_EASYOCR else None
     return model, ocr
 
@@ -89,7 +90,7 @@ def identify_variant(crop, base_type, track_id):
     if h < 40 or w < 40:
         return base_type
 
-    # 1. Fire Brigade Check (Heavy Red Body)
+    # 1. Fire Brigade Check
     if base_type in ['truck', 'bus']:
         hsv = cv2.cvtColor(crop, cv2.COLOR_BGR2HSV)
         r1 = cv2.inRange(hsv, np.array([0, 100, 100]), np.array([10, 255, 255]))
@@ -98,7 +99,7 @@ def identify_variant(crop, base_type, track_id):
             classification_cache[track_id] = 'fire_brigade'
             return 'fire_brigade'
 
-    # 2. Roof Beacon Check (Top 35% Area)
+    # 2. Roof Beacon Check
     roof = crop[0:int(h * 0.35), :]
     hsv_roof = cv2.cvtColor(roof, cv2.COLOR_BGR2HSV)
     rp = roof.shape[0] * roof.shape[1] + 1e-5
@@ -110,7 +111,7 @@ def identify_variant(crop, base_type, track_id):
     blue_m = cv2.inRange(hsv_roof, np.array([100, 140, 110]), np.array([135, 255, 255]))
     has_blue = (cv2.countNonZero(blue_m) / rp) > 0.04
 
-    # 3. Text Check (Agar OCR available hai to use karein, warna beacon se identify karein)
+    # 3. Text Check
     if has_red:
         if ocr_reader is not None:
             gray = cv2.cvtColor(crop, cv2.COLOR_BGR2GRAY)
@@ -150,8 +151,6 @@ if run_system:
 
     while cap.isOpened() and run_system:
         ret, frame = cap.read()
-     while cap.isOpened() and run_system:
-        ret, frame = cap.read()
         if not ret:
             if source_type != "Live Webcam":
                 cap.set(cv2.CAP_PROP_POS_FRAMES, 0)
@@ -160,13 +159,14 @@ if run_system:
                 st.warning("Webcam connection break ho gaya.")
                 break
 
-        # Cloud CPU ke liye frame size 640x360
+        # Cloud CPU ke liye optimized resolution (640x360)
         frame = cv2.resize(frame, (640, 360))
         h, w, _ = frame.shape
         curr_time = time.time()
 
-        # imgsz=320 se processing bohot tez ho jayegi
+        # imgsz=320 fast inference ke liye
         results = model.track(source=frame, persist=True, conf=0.32, iou=0.45, imgsz=320, classes=TARGET_CLASSES, verbose=False)
+
         cv2.line(frame, (0, LINE_1_Y), (w, LINE_1_Y), (255, 120, 0), 2)
         cv2.line(frame, (0, LINE_2_Y), (w, LINE_2_Y), (0, 0, 255), 2)
 
